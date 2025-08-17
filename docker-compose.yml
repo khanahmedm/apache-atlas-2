@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  mysql-metastore:
+    image: mysql:5.7
+    container_name: mysql-metastore
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: metastore
+      MYSQL_USER: hive
+      MYSQL_PASSWORD: hivepassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-metastore-data:/var/lib/mysql
+    networks:
+      - atlasnet
+
+  hive-metastore:
+    image: ahgon/hive-metastore:latest
+    container_name: hive-metastore
+    depends_on:
+      - mysql-metastore
+    environment:
+      SERVICE_PRECONDITION: mysql-metastore:3306
+      METASTORE_DB_TYPE: mysql
+      METASTORE_DB_HOST: mysql-metastore
+      METASTORE_DB_PORT: 3306
+      METASTORE_DB_NAME: metastore
+      METASTORE_DB_USERNAME: hive
+      METASTORE_DB_PASSWORD: hivepassword
+      ATLAS_ENDPOINT: http://atlas:21000
+      ATLAS_USERNAME: admin
+      ATLAS_PASSWORD: admin
+      HIVE_HOOK_ENABLED: "true"
+    ports:
+      - "9083:9083"  # Hive Metastore Thrift port
+    volumes:
+      - ./hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+    networks:
+      - atlasnet
+
+  atlas:
+    image: sburn/apache-atlas:2.3.0
+    container_name: atlas
+    ports:
+      - "21000:21000"
+    networks:
+      - atlasnet
+    tty: true
+    stdin_open: true
+
+  spark:
+    build: ./spark
+    container_name: spark
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./shared:/shared
+    environment:
+      - HIVE_METASTORE_URI=thrift://hive-metastore:9083
+    depends_on:
+      - hive-metastore
+      - atlas
+    networks:
+      - atlasnet
+    tty: true
+    stdin_open: true
+
+networks:
+  atlasnet:
+    driver: bridge
+
+volumes:
+  mysql-metastore-data:
